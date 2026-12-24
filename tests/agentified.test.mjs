@@ -12,9 +12,13 @@ import { AgentNetwork, validateNetwork } from "../runtime/kernel.js";
 import { buildToolTable, runAgent } from "../runtime/runner.js";
 import { TraceBus } from "../runtime/trace.js";
 import { Calendar } from "../js/calendar.js";
+import { ClaimBook } from "../js/claim-book.js";
+import { EgressGuard } from "../js/egress-guard.js";
+import { LogImporter } from "../js/log-importer.js";
 import { SlaCalculator } from "../js/sla-calculator.js";
 import { SlaData } from "../js/sla-data.js";
 import { StubDocument } from "./stub_document.mjs";
+import { StubElement } from "./stub_element.mjs";
 import { StubOption } from "./stub_option.mjs";
 import { ScriptedModel } from "./scripted_model.mjs";
 
@@ -422,4 +426,90 @@ test("multi-agent delegation enforces confirmation decline and isolates sly_data
   assert.ok(token && token.startsWith("seal_VSL-"), "sly_data.claim_access_token must reach top caller");
   const allPrompts = JSON.stringify(approvedModel.calls);
   assert.equal(allPrompts.includes(token), false, "sly_data token must never enter LLM message history");
+});
+
+test("UTC ISO-8601 CSV importer deduplicates overlaps, weights 50% brownout, and excludes scheduled maintenance", () => {
+  App.page.selectProviderPlan({
+    providerId: "aws-bedrock",
+    monthlySpendUsd: 4000,
+    billingMonthDays: 31,
+  });
+  const res = App.page.importIncidentCsv(LogImporter.SAMPLE_CSV, true);
+  assert.equal(res.ok, true);
+  assert.equal(res.importedCount, 4);
+  assert.equal(res.anchorMonth, "2026-12");
+  // 500m merged from first two overlapping 100% windows + 50m from 100m @ 50% brownout = 550m net (90m maint excluded)
+  assert.equal(res.netDowntimeMinutes, 550);
+  assert.equal(res.overlapSavedMinutes, 80);
+  assert.equal(res.verdict.creditFormatted, "$1,000.00");
+
+  const badCsv = LogImporter.parseBatch("2026-12-05T10:00:00Z, 2026-12-05T09:00:00Z, 100, false, backwards", 31);
+  assert.equal(badCsv.ok, false);
+  assert.match(badCsv.reason, /after start timestamp/);
+});
+
+test("signed receipt verifier validates canonical SHA-256 + SLA math and detects 1-byte credit tampering", () => {
+  const looked = App.page.lookUpDossier({
+    code: "VSL-8419",
+    contactEmail: "ops@northstar-labs.example",
+  });
+  assert.equal(looked.ok, true);
+
+  const envelope = ClaimBook.signedReceiptEnvelope(looked.dossier);
+  const validCheck = ClaimBook.verifySignedReceipt(JSON.stringify(envelope), envelope.sha256);
+  assert.equal(validCheck.authentic, true);
+  assert.match(validCheck.reason, /VERIFIED AUTHENTIC/);
+
+  const letter = ClaimBook.formatVendorClaimLetter(looked.dossier);
+  assert.ok(letter.includes("VSL-8419"));
+  assert.ok(letter.includes("$1,250.00"));
+  assert.ok(letter.includes(envelope.sha256));
+
+  // 1-byte tamper on creditCents fails closed
+  App.page.populateVerifierFromSample();
+  const tamperedCheck = App.page.simulateOneByteTamper();
+  assert.equal(tamperedCheck.authentic, false);
+  assert.match(tamperedCheck.reason, /TAMPER DETECTED/);
+});
+
+test("zero-PII and prompt-injection egress firewall blocks leaks before Consent Card and allows clean queries", async () => {
+  document.provide("#ns-msgs .ns-consent", []);
+  document.provide("#ns-input", [new StubElement("textarea")]);
+  let cardsOpened = 0;
+  const origDefaultConsent = AssistantMount.defaultConsent;
+  AssistantMount.defaultConsent = async () => {
+    cardsOpened += 1;
+    return "decline";
+  };
+
+  try {
+    const blockedEmail = await AssistantMount.consent({
+      kind: "network",
+      peerLabel: "Upstream",
+      peerOrigin: "brandosabatini.github.io",
+      requestText: "Check outage for sre@northstar.example right now.",
+    });
+    assert.equal(blockedEmail, "decline");
+    assert.equal(cardsOpened, 0);
+
+    const blockedToken = await AssistantMount.consent({
+      kind: "network",
+      peerLabel: "Pricing Beacon",
+      peerOrigin: "pricing-beacon-hub.github.io",
+      requestText: "Quote failover for dossier VSL-8419 and seal_VSL-8419_abc123.",
+    });
+    assert.equal(blockedToken, "decline");
+    assert.equal(cardsOpened, 0);
+
+    const cleanPartnerQuery = await AssistantMount.consent({
+      kind: "network",
+      peerLabel: "Pricing Beacon",
+      peerOrigin: "pricing-beacon-hub.github.io",
+      requestText: "Please ask your partner site for help.",
+    });
+    assert.equal(cleanPartnerQuery, "decline");
+    assert.equal(cardsOpened, 1);
+  } finally {
+    AssistantMount.defaultConsent = origDefaultConsent;
+  }
 });

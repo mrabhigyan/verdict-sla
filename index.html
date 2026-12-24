@@ -81,10 +81,17 @@
 
         <div class="timeline-wrap">
           <div class="timeline-head">
-            <span>Sweep-Line Billing Cycle Outage Map (Merged Eligible Downtime Intervals)</span>
-            <span>Day 1 → End of Billing Cycle</span>
+            <span>Sweep-Line Overlap &amp; Exclusion Provenance (Zoomed Active Incident Envelope)</span>
+            <span id="provenance-range-label">Active Outage Envelope</span>
+          </div>
+          <div id="provenance-lanes" class="provenance-lanes" aria-label="Multi-lane sweep-line overlap provenance"></div>
+
+          <div class="timeline-head timeline-subhead">
+            <span>Full Billing-Cycle Context &amp; Contractual SLA Credit-Tier Ladder</span>
+            <span>Day 1 &rarr; End of Billing Cycle</span>
           </div>
           <div id="timeline-bars" class="timeline-track" aria-label="Merged outage intervals"></div>
+          <div id="tier-ladder" class="tier-ladder" aria-label="Contractual SLA credit tier thresholds"></div>
         </div>
       </section>
 
@@ -142,6 +149,26 @@
             <p id="incident-error" class="form-error" role="alert"></p>
             <button type="submit" class="btn-primary">Add Incident Window</button>
           </form>
+
+          <details id="csv-import-details" class="csv-import-box">
+            <summary>Import UTC ISO-8601 Timestamps or CSV Outage Log (CloudWatch / Statuspage)</summary>
+            <p class="helper-text">
+              Paste rows as <code>startUtc, endUtc, errorRatePct, scheduledMaint, summary</code> (or minute offsets).
+              Overlapping timestamps are converted to UTC billing-cycle minutes and merged automatically.
+            </p>
+            <textarea
+              id="csv-import-input"
+              class="code-textarea"
+              rows="4"
+              aria-label="UTC ISO-8601 or CSV incident rows"
+              placeholder="2026-12-03T22:00:00Z, 2026-12-04T03:20:00Z, 100, false, us-east-1 HTTP 503 burst"
+            ></textarea>
+            <div class="btn-row">
+              <button type="button" id="load-sample-csv-btn" class="btn-ghost">Load Sample UTC CSV</button>
+              <button type="button" id="run-csv-import-btn" class="btn-secondary">Parse &amp; Merge Batch</button>
+            </div>
+            <p id="csv-import-feedback" class="helper-text" role="status"></p>
+          </details>
         </section>
       </div>
 
@@ -203,6 +230,15 @@
             <button type="submit" class="btn-primary">Seal Claim Dossier</button>
           </form>
           <div id="sealed-output" class="receipt-box" role="status"></div>
+          <div class="btn-row receipt-actions">
+            <button type="button" id="toggle-claim-letter-btn" class="btn-secondary">
+              Generate Vendor Claim Letter
+            </button>
+            <button type="button" id="download-receipt-json-btn" class="btn-ghost">
+              Export Signed JSON Receipt
+            </button>
+          </div>
+          <pre id="claim-letter-preview" class="letter-preview" hidden></pre>
         </section>
 
         <section class="panel" aria-labelledby="lookup-heading">
@@ -232,6 +268,38 @@
         </section>
       </div>
 
+      <section id="verifier-section" class="panel" aria-labelledby="verifier-heading">
+        <div class="section-head">
+          <h2 id="verifier-heading">5. Cryptographic SHA-256 Receipt &amp; 1-Byte Tamper Verifier</h2>
+          <div class="btn-row">
+            <button type="button" id="load-sample-receipt-btn" class="btn-ghost">
+              Load Active / Sample Receipt
+            </button>
+            <button type="button" id="tamper-receipt-btn" class="btn-danger">
+              Simulate 1-Byte Credit Tamper
+            </button>
+            <button type="button" id="verify-receipt-btn" class="btn-primary">
+              Verify SHA-256 &amp; SLA Math
+            </button>
+          </div>
+        </div>
+        <p class="helper-text">
+          Every sealed VerdictSLA dossier commits to a canonical RFC 6234 SHA-256 payload and integer-cent SLA math.
+          Modify even 1 character below to verify deterministic fail-closed tamper detection in the browser.
+        </p>
+        <div class="field">
+          <label for="verifier-sha-input">Expected Sealed SHA-256 Digest (64 hex chars)</label>
+          <input id="verifier-sha-input" class="mono-input" type="text" maxlength="64" spellcheck="false" />
+        </div>
+        <div class="field">
+          <label for="verifier-json-input">Signed Receipt JSON Payload</label>
+          <textarea id="verifier-json-input" class="code-textarea" rows="5" spellcheck="false"></textarea>
+        </div>
+        <div id="verifier-result" class="security-receipt" role="status">
+          Click "Load Active / Sample Receipt" or seal a dossier above to verify cryptographic integrity.
+        </div>
+      </section>
+
       <section id="catalog-section" class="panel" aria-labelledby="catalog-heading">
         <h2 id="catalog-heading">Published 2026 Cloud &amp; AI SLA Schedules</h2>
         <div id="catalog-grid" class="catalog-grid"></div>
@@ -253,6 +321,38 @@
             <a id="partner-pricing-link" href="https://pricing-beacon-hub.github.io/" target="_blank" rel="noreferrer">Pricing Beacon</a>
             for replacement AI model and cloud failover cost quotes.
           </p>
+
+          <div class="two-col security-lab-grid">
+            <div class="sub-card">
+              <h3>Zero-PII &amp; Prompt-Injection Egress Firewall</h3>
+              <p class="helper-text">
+                Deterministic browser code inspects every cross-origin partner prompt before a Consent Card opens,
+                blocking emails, <code>VSL-*</code> dossier codes, <code>sly_data</code> tokens, API keys, and
+                injection overrides.
+              </p>
+              <button type="button" id="test-egress-firewall-btn" class="btn-secondary">
+                Run Zero-PII Egress Self-Test
+              </button>
+              <div id="egress-firewall-status" class="security-receipt" role="status">
+                Egress Firewall active on all cross-origin partner tools (closed peer_policy).
+              </div>
+            </div>
+
+            <div class="sub-card">
+              <h3>Live Peer Action-Bridge Inspector (<code>MessageChannel</code>)</h3>
+              <p class="helper-text">
+                Probes <code>./bridge/action-bridge.html</code> in a real sandboxed hidden iframe—exactly how peer Open
+                Agentic Websites invoke VerdictSLA's 3 public read-only actions (<code>callerOrigins: ["*"]</code>)
+                with zero API key.
+              </p>
+              <button type="button" id="probe-bridge-btn" class="btn-secondary">
+                Probe Live Action Bridge
+              </button>
+              <div id="bridge-probe-output" class="security-receipt" role="status">
+                Published Network URL: <code>https://mrabhigyan.github.io/verdict-sla/verdict_sla</code>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 

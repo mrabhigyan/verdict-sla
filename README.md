@@ -17,7 +17,8 @@ VerdictSLA solves this with **plain deterministic browser code first** (requirin
 
 1. **Zero-Key Deterministic Workbench ("Code Computes, Models Coordinate"):**
    - Audits **8 published 2026 Cloud & AI SLA contracts**: AWS Amazon Bedrock (`99.9%`), OpenAI Enterprise API (`99.9%`), Anthropic Claude Commercial API (`99.9%`), Cloudflare Workers Enterprise (`99.99%`), Vercel Pro / Enterprise Edge (`99.99%`), GitHub Enterprise Cloud (`99.9%`), Google Cloud Vertex AI (`99.9%`), and Azure OpenAI Service (`99.9%`).
-   - Runs a **sweep-line interval union** over minute-offset outage windows (`[startMinute, endMinute]`), deduplicating overlapping multi-region incidents, weighting partial brownouts by `errorRatePct`, excluding `scheduledMaintenance` windows, and calculating exact integer-cent USD credits and contractual filing deadlines.
+   - Runs a **sweep-line interval union** over minute-offset or imported **UTC ISO-8601 CSV** outage windows (`[startMinute, endMinute]`), rendering a **Zoomed Multi-Lane Sweep-Line Provenance & SLA Tier-Ladder Visualizer**, deduplicating overlapping multi-region incidents, weighting partial brownouts by `errorRatePct`, excluding `scheduledMaintenance` windows, and calculating exact integer-cent USD credits and contractual filing deadlines.
+   - Generates **ready-to-submit Vendor Support Claim Letters**, exports signed JSON receipts, and includes an interactive **1-Byte SHA-256 & SLA Math Tamper Verifier** plus a **Zero-Key Live `MessageChannel` Action-Bridge Inspector**.
 2. **Multi-Agent Browser Runtime (`verdict_sla.hocon`):**
    - `verdict_sla_assistant` (Front Agent): answers SLA schedule, methodology, and workspace questions, updates the visible provider plan or incident timeline (`effect: "write"` only when asked), looks up dossiers by exact code + email, queries cross-origin partners, and delegates irreversible writes.
    - `verdict_sla_registrar` (Downstream Specialist): validates complete inputs and invokes `website_seal_claim_dossier` or `website_withdraw_claim_dossier` (checking `expectedCreditCents` before withdrawal).
@@ -42,7 +43,7 @@ VerdictSLA connects across origins to two live peer Open Agentic Websites:
 How cross-origin partner calls work and protect the visitor:
 
 - **Visitor Consent Card before any contact:** Before VerdictSLA fetches any file from a partner origin, the runtime displays a Consent Card naming the partner's label, its host (`brandosabatini.github.io` or `pricing-beacon-hub.github.io`), and the first **140 characters** of the outgoing request. Clicking **Decline** sends nothing (`0` network bytes to the partner). Clicking **Always allow** skips the card for every partner on that host until the page is reloaded.
-- **What a request contains:** Requests carry only the technical service name, error symptom, or workload sizing question. `verdict_sla_assistant` is instructed never to put visitor names, emails, phone numbers, or dossier codes into a partner request. Because the runtime does not automatically redact free-form request text, the visitor can inspect the exact prompt on the Consent Card before approving.
+- **What a request contains & deterministic Zero-PII Egress Firewall:** Requests carry only the technical service name, error symptom, or workload sizing question. In addition to `verdict_sla_assistant`'s instructions, deterministic browser code in `js/egress-guard.js` (`AssistantMount.consent`) scans every outgoing partner request **before** a Consent Card opens—failing closed (`0` bytes sent) if an email address, `VSL-*` dossier code, `sly_data` token, API key prefix, or prompt-injection override directive is detected.
 - **Execution & token cost:** After approval, the partner's public manifest, network, and `bridge/action-bridge.html` load inside this browser tab and run on the visitor's selected LLM router and key—never sending the visitor's API key to the partner's server—with access only to the read-only actions the partner's bridge shares with this site. A partner run uses multiple model steps and therefore costs more tokens (~2,500 tokens) than the request-only estimate shown on the Consent Card.
 - **Serving two linked sites locally:** If you run VerdictSLA alongside a local partner copy on one machine, serve them under different hostnames (`127.0.0.1` vs `localhost`) so the browser runtime's localhost setup cookie is not shared across both sites:
   ```bash
@@ -74,7 +75,9 @@ verdict-sla/
     calendar.js                   Deterministic UTC date arithmetic (with Calendar.fixedToday test hook)
     sla-data.js                   8 published 2026 Cloud & AI SLA schedules, presets & seeded demo record
     sla-calculator.js             Sweep-line interval union, error-rate weighting, cent math & SHA-256
-    claim-book.js                 Input validation, SHA-256 dossier sealing (sly_data) & withdrawal checks
+    claim-book.js                 Input validation, SHA-256 sealing (sly_data), claim letter & 1-byte tamper verifier
+    egress-guard.js               Deterministic client-side Zero-PII, secret & prompt-injection egress firewall
+    log-importer.js               UTC ISO-8601 timestamp & CSV CloudWatch/Statuspage incident batch parser
     methodology-rules.js          DOMParser + Trusted Types reader for policies.html
     sla-page.js                   DOM controller & versioned page API wrapped by site-actions.js
   site.js                         Boots runtime, custom <dialog> confirmations & focus-safe consent cards

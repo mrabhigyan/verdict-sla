@@ -3,9 +3,11 @@
 // Visitor Consent Cards for cross-origin partner calls.
 
 import { App } from "./js/app.js";
+import { EgressGuard } from "./js/egress-guard.js";
 import { ChatFollow } from "./chat-follow.js";
 
 export class AssistantMount {
+  static egressLog = [];
   static GREETING =
     "I can audit SLA breaches across 8 Cloud and AI providers, merge overlapping outage windows in your workspace, seal or withdraw SHA-256 claim dossiers, check live provider status with Upstream, and quote failover model pricing with Pricing Beacon.";
 
@@ -98,6 +100,21 @@ export class AssistantMount {
   }
 
   static async consent(info) {
+    const check = EgressGuard.inspectPartnerRequest(
+      info?.requestText || "",
+      info?.peerOrigin || "external-peer"
+    );
+    AssistantMount.egressLog.push(check);
+    const banner = document.querySelector("#egress-firewall-status");
+    if (banner) {
+      banner.textContent = check.reason;
+      banner.className = check.allowed
+        ? "security-receipt ok"
+        : "security-receipt blocked";
+    }
+    if (!check.allowed) {
+      return "decline";
+    }
     const answer = AssistantMount.defaultConsent(info);
     AssistantMount.focusConsentCard();
     const decision = await answer;

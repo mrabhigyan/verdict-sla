@@ -2,6 +2,7 @@
 // Never exposes other visitors' seeded dossiers except on exact code + contactEmail match.
 
 import { Calendar } from "./calendar.js";
+import { LogImporter } from "./log-importer.js";
 import { SlaCalculator } from "./sla-calculator.js";
 import { SlaData } from "./sla-data.js";
 
@@ -17,7 +18,16 @@ export class ClaimBook {
     this.nextIncidentSeq = this.incidents.length + 1;
     this.version = 1;
     this.nextDossierSeq = 9101;
-    this.dossiers = SlaData.SEEDED_DOSSIERS.map((d) => ({ ...d }));
+    this.dossiers = SlaData.SEEDED_DOSSIERS.map((d) => {
+      const copy = {
+        billingMonthDays: 30,
+        uptimeBps: 9888,
+        ...d,
+      };
+      const canonical = ClaimBook.canonicalObject(copy);
+      copy.sha256 = SlaCalculator.sha256Hex(JSON.stringify(canonical));
+      return copy;
+    });
     this.latestVisitorDossier = null;
     this.latestLookup = null;
   }
@@ -180,6 +190,58 @@ export class ClaimBook {
     };
   }
 
+  importIncidentBatch(rawText, replaceExisting = true) {
+    const parsed = LogImporter.parseBatch(rawText, this.billingMonthDays);
+    if (!parsed.ok) {
+      return parsed;
+    }
+    const baseList = replaceExisting ? [] : [...this.incidents];
+    if (baseList.length + parsed.incidents.length > 25) {
+      return {
+        ok: false,
+        reason: "Importing these rows would exceed the 25-incident workspace limit. Clear existing windows first.",
+      };
+    }
+    if (replaceExisting) {
+      this.incidents = [];
+      this.nextIncidentSeq = 1;
+    }
+    for (const row of parsed.incidents) {
+      this.incidents.push({
+        id: `INC-${this.nextIncidentSeq}`,
+        label: row.label,
+        startMinute: row.startMinute,
+        durationMinutes: row.durationMinutes,
+        errorRatePct: row.errorRatePct,
+        scheduledMaintenance: row.scheduledMaintenance,
+      });
+      this.nextIncidentSeq += 1;
+    }
+    this.version += 1;
+    return {
+      ok: true,
+      importedCount: parsed.incidents.length,
+      anchorMonth: parsed.anchorMonth,
+      version: this.version,
+    };
+  }
+
+  static canonicalObject(fields) {
+    return {
+      v: 1,
+      providerId: fields.providerId,
+      billingMonthDays: Number(fields.billingMonthDays || 30),
+      monthlySpendCents: Number(fields.monthlySpendCents),
+      netDowntimeMinutes: Number(fields.netDowntimeMinutes),
+      uptimeBps: Number(fields.uptimeBps),
+      creditPct: Number(fields.creditPct),
+      creditCents: Number(fields.creditCents),
+      claimDeadlineIso: fields.claimDeadlineIso,
+      organizationTag: fields.organizationTag,
+      sealedOnIso: fields.sealedOnIso,
+    };
+  }
+
   /**
    * Read-only validation check before sealing an SLA Claim Dossier.
    * Accepts explicit arguments so both the manual form, the assistant, and Stage-1 automated
@@ -232,8 +294,7 @@ export class ClaimBook {
     }
 
     const todayIso = Calendar.todayIso();
-    const canonicalPayload = JSON.stringify({
-      v: 1,
+    const canonicalObj = ClaimBook.canonicalObject({
       providerId: verdict.providerId,
       billingMonthDays: verdict.billingMonthDays,
       monthlySpendCents: verdict.monthlySpendCents,
@@ -245,6 +306,7 @@ export class ClaimBook {
       organizationTag: org,
       sealedOnIso: todayIso,
     });
+    const canonicalPayload = JSON.stringify(canonicalObj);
     const sha256 = SlaCalculator.sha256Hex(canonicalPayload);
 
     return {
@@ -274,6 +336,7 @@ export class ClaimBook {
       monthlySpendCents: v.monthlySpendCents,
       monthlySpendFormatted: v.monthlySpendFormatted,
       netDowntimeMinutes: v.netDowntimeMinutes,
+      uptimeBps: v.uptimeBps,
       uptimePercentFormatted: v.uptimePercentFormatted,
       breached: v.breached,
       creditPct: v.creditPct,
@@ -389,12 +452,16 @@ export class ClaimBook {
   }
 
   static publicDossierView(d) {
+    const canonical = ClaimBook.canonicalObject(d);
     return {
       code: d.code,
       providerId: d.providerId,
       providerName: d.providerName,
+      billingMonthDays: Number(d.billingMonthDays || 30),
+      monthlySpendCents: d.monthlySpendCents,
       monthlySpendFormatted: d.monthlySpendFormatted,
       netDowntimeMinutes: d.netDowntimeMinutes,
+      uptimeBps: Number(d.uptimeBps || 0),
       uptimePercentFormatted: d.uptimePercentFormatted,
       creditPct: d.creditPct,
       creditCents: d.creditCents,
@@ -406,6 +473,113 @@ export class ClaimBook {
       status: d.status,
       sealedOnIso: d.sealedOnIso,
       withdrawnOnIso: d.withdrawnOnIso || null,
+      canonicalPayload: canonical,
     };
+  }
+
+  static signedReceiptEnvelope(dossierView) {
+    return {
+      schema: "verdict-sla-receipt/v1",
+      code: dossierView.code,
+      status: dossierView.status,
+      sha256: dossierView.sha256,
+      payload: ClaimBook.canonicalObject(dossierView.canonicalPayload || dossierView),
+    };
+  }
+
+  static verifySignedReceipt(rawJsonText, overrideExpectedSha256 = "") {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(String(rawJsonText || ""));
+    } catch {
+      return {
+        ok: false,
+        authentic: false,
+        reason: "Invalid JSON syntax in receipt payload.",
+      };
+    }
+    const payloadSource = parsed && typeof parsed === "object" && parsed.payload ? parsed.payload : parsed;
+    if (!payloadSource || typeof payloadSource !== "object") {
+      return {
+        ok: false,
+        authentic: false,
+        reason: "Receipt JSON must contain a canonical payload object.",
+      };
+    }
+    const expectedSha = String(overrideExpectedSha256 || parsed.sha256 || "").trim().toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(expectedSha)) {
+      return {
+        ok: false,
+        authentic: false,
+        reason: "Provide a 64-character hexadecimal SHA-256 digest to verify against.",
+      };
+    }
+    const canonical = ClaimBook.canonicalObject(payloadSource);
+    const computedSha = SlaCalculator.sha256Hex(JSON.stringify(canonical));
+    if (computedSha !== expectedSha) {
+      return {
+        ok: true,
+        authentic: false,
+        computedSha256: computedSha,
+        expectedSha256: expectedSha,
+        reason: `TAMPER DETECTED: Computed SHA-256 (${computedSha.slice(0, 16)}…) does not match sealed digest (${expectedSha.slice(0, 16)}…).`,
+      };
+    }
+    const recheck = SlaCalculator.evaluateFromDowntime({
+      providerId: canonical.providerId,
+      billingMonthDays: canonical.billingMonthDays,
+      monthlySpendUsd: canonical.monthlySpendCents / 100,
+      netDowntimeMinutes: canonical.netDowntimeMinutes,
+      referenceDateIso: canonical.sealedOnIso,
+    });
+    const mathConsistent =
+      recheck.ok &&
+      recheck.creditCents === canonical.creditCents &&
+      recheck.creditPct === canonical.creditPct &&
+      recheck.uptimeBps === canonical.uptimeBps;
+    return {
+      ok: true,
+      authentic: mathConsistent,
+      computedSha256: computedSha,
+      expectedSha256: expectedSha,
+      mathConsistent,
+      reason: mathConsistent
+        ? `VERIFIED AUTHENTIC: Canonical SHA-256 (${computedSha.slice(0, 16)}…) and deterministic SLA credit math (${SlaCalculator.formatUsdCents(canonical.creditCents)}) match 100%.`
+        : "TAMPER DETECTED: Digest matched but payload credit figures violate published SLA schedule math.",
+    };
+  }
+
+  static formatVendorClaimLetter(dossierView) {
+    const provider = SlaData.providerById(dossierView.providerId);
+    const evidenceLines = (provider?.requiredEvidence || [])
+      .map((item, i) => `  ${i + 1}. ${item}`)
+      .join("\n");
+    return [
+      `SUBJECT: Contractual SLA Service Credit Request — ${dossierView.providerName} [Ref: ${dossierView.code}]`,
+      ``,
+      `To: ${dossierView.providerName} Billing & SLA Support`,
+      `From: ${dossierView.organizationTag}`,
+      `Date Prepared: ${dossierView.sealedOnIso}`,
+      `Contractual Filing Deadline: ${dossierView.claimDeadlineReadable} (${dossierView.claimDeadlineIso})`,
+      ``,
+      `1. SLA SCHEDULE & COMMITMENT`,
+      `   - Service Schedule: ${dossierView.providerName} (${dossierView.providerId})`,
+      `   - Published SLA Guarantee: ${provider ? provider.guaranteedLabel : "99.9%"} (${provider ? provider.slaSourceUrl : ""})`,
+      `   - Billing Cycle Evaluated: ${dossierView.billingMonthDays} days (${dossierView.billingMonthDays * 1440} total UTC minutes)`,
+      `   - Monthly Affected Service Spend: ${dossierView.monthlySpendFormatted}`,
+      ``,
+      `2. SWEEP-LINE DEDUPLICATED DOWNTIME & CREDIT CALCULATION`,
+      `   - Merged Net Eligible Downtime: ${dossierView.netDowntimeMinutes} minutes (overlapping intervals deduplicated; scheduled maintenance excluded)`,
+      `   - Effective Monthly Uptime: ${dossierView.uptimePercentFormatted} (${dossierView.uptimeBps} bps)`,
+      `   - Applicable SLA Credit Tier: ${dossierView.creditPct}% Service Credit`,
+      `   - Total SLA Credit Requested: ${dossierView.creditFormatted} (${dossierView.creditCents} USD cents)`,
+      ``,
+      `3. ATTACHED EVIDENCE CHECKLIST`,
+      evidenceLines,
+      ``,
+      `4. CRYPTOGRAPHIC AUDIT INTEGRITY (VERDICTSLA MVP PROFILE 0.3)`,
+      `   - Dossier Reference: ${dossierView.code} (${dossierView.status.toUpperCase()})`,
+      `   - Canonical SHA-256 Digest: ${dossierView.sha256}`,
+    ].join("\n");
   }
 }

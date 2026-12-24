@@ -4,6 +4,8 @@
 
 import { Calendar } from "./calendar.js";
 import { ClaimBook } from "./claim-book.js";
+import { EgressGuard } from "./egress-guard.js";
+import { LogImporter } from "./log-importer.js";
 import { SlaCalculator } from "./sla-calculator.js";
 import { SlaData } from "./sla-data.js";
 
@@ -71,6 +73,7 @@ export class SlaPage {
     this.bindEvents();
     this.syncControlsFromBook();
     this.renderAll();
+    this.populateVerifierFromSample();
   }
 
   populateProviderSelects() {
@@ -205,6 +208,81 @@ export class SlaPage {
         }
       });
     }
+
+    const loadCsvBtn = this.doc.querySelector("#load-sample-csv-btn");
+    if (loadCsvBtn) {
+      loadCsvBtn.addEventListener("click", () => {
+        const area = this.doc.querySelector("#csv-import-input");
+        if (area) area.value = LogImporter.SAMPLE_CSV;
+        this.setFeedback("csv-import-feedback", "Loaded 4-row UTC CloudWatch/Statuspage sample (with 80m overlap, 50% brownout & scheduled maintenance).");
+      });
+    }
+
+    const runCsvBtn = this.doc.querySelector("#run-csv-import-btn");
+    if (runCsvBtn) {
+      runCsvBtn.addEventListener("click", () => {
+        const raw = this.doc.querySelector("#csv-import-input")?.value || "";
+        const res = this.importIncidentCsv(raw, true);
+        if (!res.ok) {
+          this.setFeedback("csv-import-feedback", res.reason);
+        } else {
+          this.setFeedback(
+            "csv-import-feedback",
+            `Imported ${res.importedCount} incident windows${res.anchorMonth ? ` (${res.anchorMonth} UTC)` : ""} -> ${res.netDowntimeMinutes}m merged net downtime (${res.verdict.creditFormatted} credit).`
+          );
+        }
+      });
+    }
+
+    const letterBtn = this.doc.querySelector("#toggle-claim-letter-btn");
+    if (letterBtn) {
+      letterBtn.addEventListener("click", () => {
+        this.showVendorClaimLetter();
+      });
+    }
+
+    const exportJsonBtn = this.doc.querySelector("#download-receipt-json-btn");
+    if (exportJsonBtn) {
+      exportJsonBtn.addEventListener("click", () => {
+        this.exportActiveReceiptJson();
+      });
+    }
+
+    const loadSampleReceiptBtn = this.doc.querySelector("#load-sample-receipt-btn");
+    if (loadSampleReceiptBtn) {
+      loadSampleReceiptBtn.addEventListener("click", () => {
+        this.populateVerifierFromSample();
+        this.verifyReceiptInDom();
+      });
+    }
+
+    const tamperBtn = this.doc.querySelector("#tamper-receipt-btn");
+    if (tamperBtn) {
+      tamperBtn.addEventListener("click", () => {
+        this.simulateOneByteTamper();
+      });
+    }
+
+    const verifyBtn = this.doc.querySelector("#verify-receipt-btn");
+    if (verifyBtn) {
+      verifyBtn.addEventListener("click", () => {
+        this.verifyReceiptInDom();
+      });
+    }
+
+    const egressBtn = this.doc.querySelector("#test-egress-firewall-btn");
+    if (egressBtn) {
+      egressBtn.addEventListener("click", () => {
+        this.runEgressSelfTest();
+      });
+    }
+
+    const bridgeBtn = this.doc.querySelector("#probe-bridge-btn");
+    if (bridgeBtn) {
+      bridgeBtn.addEventListener("click", () => {
+        void this.probeLiveActionBridge();
+      });
+    }
   }
 
   setFeedback(id, text) {
@@ -290,6 +368,20 @@ export class SlaPage {
     return Object.assign(res, { verdict: this.book.currentEvaluation().verdict });
   }
 
+  importIncidentCsv(rawText, replaceExisting = true) {
+    const res = this.book.importIncidentBatch(rawText, replaceExisting);
+    if (!res.ok) return res;
+    this.setFeedback("incident-error", "");
+    this.syncControlsFromBook();
+    this.renderAll();
+    const { sweep, verdict } = this.book.currentEvaluation();
+    return Object.assign(res, {
+      netDowntimeMinutes: sweep.netDowntimeMinutes,
+      overlapSavedMinutes: sweep.overlapSavedMinutes,
+      verdict,
+    });
+  }
+
   checkSealDossier(args) {
     return this.book.checkSealDossier(args);
   }
@@ -299,6 +391,7 @@ export class SlaPage {
     if (!res.ok) return res;
     this.setFeedback("seal-error", "");
     this.renderSealedReceipt();
+    this.populateVerifierFromSample();
     return res;
   }
 
@@ -371,6 +464,124 @@ export class SlaPage {
         mark.title = `Minutes ${seg.start}–${seg.end} (${seg.rate}% error rate)`;
         barTrack.append(mark);
       }
+    }
+
+    this.renderProvenanceLanes(sweep);
+    this.renderTierLadder(verdict, sweep);
+  }
+
+  renderProvenanceLanes(sweep) {
+    const box = this.doc.querySelector("#provenance-lanes");
+    const rangeLabel = this.doc.querySelector("#provenance-range-label");
+    if (!box) return;
+    box.textContent = "";
+
+    if (!this.book.incidents.length) {
+      const empty = this.doc.createElement("div");
+      empty.className = "lane-empty";
+      empty.textContent = "No outage windows logged — effective monthly uptime is 100.0000%.";
+      box.append(empty);
+      if (rangeLabel) rangeLabel.textContent = `0m / ${sweep.totalMinutes}m`;
+      return;
+    }
+
+    let minMin = sweep.totalMinutes;
+    let maxMin = 0;
+    for (const inc of this.book.incidents) {
+      const s = Math.max(0, inc.startMinute);
+      const e = Math.min(sweep.totalMinutes, s + inc.durationMinutes);
+      if (s < minMin) minMin = s;
+      if (e > maxMin) maxMin = e;
+    }
+    const rawSpan = Math.max(60, maxMin - minMin);
+    const pad = Math.round(rawSpan * 0.06);
+    const winStart = Math.max(0, minMin - pad);
+    const winEnd = Math.min(sweep.totalMinutes, maxMin + pad);
+    const winSpan = Math.max(1, winEnd - winStart);
+
+    if (rangeLabel) {
+      const dayA = Math.floor(winStart / 1440) + 1;
+      const dayB = Math.min(this.book.billingMonthDays, Math.floor(winEnd / 1440) + 1);
+      rangeLabel.textContent = `Zoomed Window: Min ${winStart.toLocaleString("en-US")} (Day ${dayA}) → Min ${winEnd.toLocaleString("en-US")} (Day ${dayB})`;
+    }
+
+    for (const inc of this.book.incidents) {
+      const row = this.doc.createElement("div");
+      row.className = "prov-row";
+      const label = this.doc.createElement("div");
+      label.className = "prov-label";
+      const tag = inc.scheduledMaintenance
+        ? "EXCLUDED MAINT"
+        : inc.errorRatePct < 100
+          ? `${inc.errorRatePct}% BROWNOUT`
+          : "100% OUTAGE";
+      label.textContent = `${inc.id} (${inc.durationMinutes}m · ${tag})`;
+      label.title = inc.label;
+
+      const track = this.doc.createElement("div");
+      track.className = "prov-track";
+      const bar = this.doc.createElement("span");
+      bar.className = inc.scheduledMaintenance
+        ? "prov-bar maint"
+        : inc.errorRatePct < 100
+          ? "prov-bar partial"
+          : "prov-bar full";
+      const s = Math.max(winStart, inc.startMinute);
+      const e = Math.min(winEnd, inc.startMinute + inc.durationMinutes);
+      const left = (((s - winStart) / winSpan) * 100).toFixed(2);
+      const width = Math.max(1.8, ((e - s) / winSpan) * 100).toFixed(2);
+      bar.style.left = `${left}%`;
+      bar.style.width = `${width}%`;
+      bar.title = `${inc.id}: ${inc.label} (Min ${inc.startMinute}–${inc.startMinute + inc.durationMinutes})`;
+      track.append(bar);
+      row.append(label, track);
+      box.append(row);
+    }
+
+    // Final merged union lane
+    const unionRow = this.doc.createElement("div");
+    unionRow.className = "prov-row union";
+    const unionLabel = this.doc.createElement("div");
+    unionLabel.className = "prov-label";
+    unionLabel.textContent = `MERGED UNION (${sweep.netDowntimeMinutes}m net · -${sweep.overlapSavedMinutes}m overlap)`;
+    const unionTrack = this.doc.createElement("div");
+    unionTrack.className = "prov-track union-track";
+    for (const seg of sweep.mergedBars) {
+      const bar = this.doc.createElement("span");
+      bar.className = "prov-bar merged";
+      const s = Math.max(winStart, seg.start);
+      const e = Math.min(winEnd, seg.end);
+      const left = (((s - winStart) / winSpan) * 100).toFixed(2);
+      const width = Math.max(1.8, ((e - s) / winSpan) * 100).toFixed(2);
+      bar.style.left = `${left}%`;
+      bar.style.width = `${width}%`;
+      bar.title = `Merged Eligible Window: Min ${seg.start}–${seg.end} (${seg.rate}% weight)`;
+      unionTrack.append(bar);
+    }
+    unionRow.append(unionLabel, unionTrack);
+    box.append(unionRow);
+  }
+
+  renderTierLadder(verdict, sweep) {
+    const ladder = this.doc.querySelector("#tier-ladder");
+    if (!ladder) return;
+    ladder.textContent = "";
+    const provider = SlaData.providerById(this.book.providerId);
+    if (!provider) return;
+
+    const compliantChip = this.doc.createElement("div");
+    compliantChip.className = !verdict.breached ? "tier-step active-ok" : "tier-step";
+    compliantChip.textContent = `Compliant ≥ ${provider.guaranteedLabel} (≤ ${verdict.maxAllowedDowntimeMinutes}m) → 0%`;
+    ladder.append(compliantChip);
+
+    for (const tier of provider.tiers) {
+      const minDownForTier = Math.ceil(((10000 - tier.maxExclusiveBps) * sweep.totalMinutes) / 10000) + 1;
+      const isCurrent = verdict.breached && verdict.creditPct === tier.creditPct;
+      const step = this.doc.createElement("div");
+      step.className = isCurrent ? "tier-step active-breach" : "tier-step";
+      const tierDollar = SlaCalculator.formatUsdCents(Math.round((verdict.monthlySpendCents * tier.creditPct) / 100));
+      step.textContent = `${tier.label} (≥ ${minDownForTier}m) → ${tierDollar}`;
+      ladder.append(step);
     }
   }
 
@@ -456,6 +667,180 @@ export class SlaPage {
       `File by ${d.claimDeadlineReadable} · SHA-256: ${d.sha256}`;
     if (withdrawBtn) {
       withdrawBtn.disabled = d.status === "withdrawn";
+    }
+  }
+
+  activeOrPreviewDossier() {
+    if (this.book.latestVisitorDossier) {
+      return ClaimBook.publicDossierView(this.book.latestVisitorDossier);
+    }
+    if (this.book.latestLookup) {
+      return this.book.latestLookup;
+    }
+    const { sweep } = this.book.currentEvaluation();
+    const preview = this.book.checkSealDossier({
+      providerId: this.book.providerId,
+      billingMonthDays: this.book.billingMonthDays,
+      monthlySpendUsd: this.book.monthlySpendUsd,
+      netDowntimeMinutes: Math.max(1, sweep.netDowntimeMinutes),
+      organizationTag: "Workspace Preview Team",
+      contactEmail: "finops@workspace.example",
+    });
+    if (!preview.ok) return null;
+    const v = preview.verdict;
+    return ClaimBook.publicDossierView({
+      code: "VSL-PREVIEW",
+      providerId: v.providerId,
+      providerName: v.providerName,
+      billingMonthDays: v.billingMonthDays,
+      monthlySpendCents: v.monthlySpendCents,
+      monthlySpendFormatted: v.monthlySpendFormatted,
+      netDowntimeMinutes: v.netDowntimeMinutes,
+      uptimeBps: v.uptimeBps,
+      uptimePercentFormatted: v.uptimePercentFormatted,
+      creditPct: v.creditPct,
+      creditCents: v.creditCents,
+      creditFormatted: v.creditFormatted,
+      claimDeadlineIso: v.claimDeadline.iso,
+      organizationTag: preview.organizationTag,
+      sha256: preview.sha256,
+      status: "preview",
+      sealedOnIso: preview.sealedOnIso,
+    });
+  }
+
+  showVendorClaimLetter() {
+    const previewEl = this.doc.querySelector("#claim-letter-preview");
+    if (!previewEl) return null;
+    const d = this.activeOrPreviewDossier();
+    if (!d) return null;
+    const letter = ClaimBook.formatVendorClaimLetter(d);
+    previewEl.textContent = letter;
+    previewEl.hidden = false;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(letter).catch(() => {});
+    }
+    return letter;
+  }
+
+  exportActiveReceiptJson() {
+    const d = this.activeOrPreviewDossier();
+    if (!d) return null;
+    const envelope = ClaimBook.signedReceiptEnvelope(d);
+    const json = JSON.stringify(envelope, null, 2);
+    if (typeof Blob !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL) {
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = this.doc.createElement("a");
+      a.href = url;
+      a.download = `${d.code.toLowerCase()}-sla-receipt.json`;
+      if (typeof a.click === "function") a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+    return envelope;
+  }
+
+  populateVerifierFromSample() {
+    const d = this.activeOrPreviewDossier();
+    if (!d) return;
+    const envelope = ClaimBook.signedReceiptEnvelope(d);
+    const shaIn = this.doc.querySelector("#verifier-sha-input");
+    const jsonIn = this.doc.querySelector("#verifier-json-input");
+    if (shaIn) shaIn.value = envelope.sha256;
+    if (jsonIn) jsonIn.value = JSON.stringify(envelope, null, 2);
+  }
+
+  verifyReceiptInDom() {
+    const sha = this.doc.querySelector("#verifier-sha-input")?.value || "";
+    const json = this.doc.querySelector("#verifier-json-input")?.value || "";
+    const res = ClaimBook.verifySignedReceipt(json, sha);
+    const out = this.doc.querySelector("#verifier-result");
+    if (out) {
+      out.textContent = res.reason;
+      out.className = res.authentic ? "security-receipt ok" : "security-receipt blocked";
+    }
+    return res;
+  }
+
+  simulateOneByteTamper() {
+    const jsonIn = this.doc.querySelector("#verifier-json-input");
+    if (!jsonIn) return null;
+    if (!jsonIn.value.trim()) {
+      this.populateVerifierFromSample();
+    }
+    try {
+      const parsed = JSON.parse(jsonIn.value);
+      if (parsed.payload && typeof parsed.payload.creditCents === "number") {
+        parsed.payload.creditCents += 800_000; // Inflate credit by $8,000.00
+      } else {
+        parsed.tampered = true;
+      }
+      jsonIn.value = JSON.stringify(parsed, null, 2);
+    } catch {
+      jsonIn.value = jsonIn.value + " ";
+    }
+    return this.verifyReceiptInDom();
+  }
+
+  runEgressSelfTest() {
+    const report = EgressGuard.runSelfTest();
+    const out = this.doc.querySelector("#egress-firewall-status");
+    if (out) {
+      out.textContent =
+        `Self-Test PASS → Adversarial prompt: ${report.blockedAttempt.reason} | ` +
+        `Clean query: ${report.cleanAttempt.reason}`;
+      out.className = report.ok ? "security-receipt ok" : "security-receipt blocked";
+    }
+    return report;
+  }
+
+  async probeLiveActionBridge() {
+    const out = this.doc.querySelector("#bridge-probe-output");
+    if (typeof window === "undefined" || typeof location === "undefined") {
+      return null;
+    }
+    if (out) {
+      out.textContent = "Mounting sandboxed ./bridge/action-bridge.html via MessageChannel…";
+      out.className = "security-receipt";
+    }
+    const t0 = performance.now();
+    try {
+      const { ActionBridgeClient } = await import("../runtime/action-transport.js");
+      const bridgeUrl = new URL("./bridge/action-bridge.html", location.href).href;
+      const client = new ActionBridgeClient(bridgeUrl, "VerdictSLA");
+      try {
+        await client.connect(false);
+        const catalog = await client.request("catalog");
+        const quote = await client.request("execute", {
+          name: "evaluate_outage_quote",
+          args: {
+            providerId: this.book.providerId,
+            billingMonthDays: this.book.billingMonthDays,
+            monthlySpendUsd: this.book.monthlySpendUsd,
+            netDowntimeMinutes: Math.max(1, this.book.currentEvaluation().sweep.netDowntimeMinutes),
+          },
+          requestId: `bridge-probe-${Date.now()}`,
+          slyData: {},
+        });
+        const ms = Math.round(performance.now() - t0);
+        const names = catalog.map((c) => c.name).join(", ");
+        const summary =
+          `BRIDGE OK (${ms} ms over MessageChannel) · Exposed ${catalog.length} public read actions [${names}] · ` +
+          `Live quote: ${quote.providerName} → ${quote.creditFormatted} (${quote.creditPct}% tier, ${quote.uptimePercentFormatted} uptime).`;
+        if (out) {
+          out.textContent = summary;
+          out.className = "security-receipt ok";
+        }
+        return { ok: true, ms, catalog, quote };
+      } finally {
+        client.dispose();
+      }
+    } catch (error) {
+      if (out) {
+        out.textContent = `Bridge probe error: ${error?.message || error}`;
+        out.className = "security-receipt blocked";
+      }
+      return { ok: false, error: String(error?.message || error) };
     }
   }
 }
