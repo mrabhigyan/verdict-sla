@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VerdictSLA — Cloud &amp; AI Outage SLA Credit Auditor &amp; Claim Dossier Desk</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="agent-manifest" href="agent-manifest.json" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="js/app.js"></script>
+    <script type="module" src="site.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <div class="brand-row">
+          <img src="favicon.svg" alt="VerdictSLA icon" width="38" height="38" />
+          <div>
+            <h1>VerdictSLA</h1>
+            <p class="subtitle">
+              Deterministic Cloud &amp; AI Outage SLA Credit Calculator, Sweep-Line Overlap Merger &amp; SHA-256 Claim Dossier Desk
+            </p>
+          </div>
+        </div>
+        <nav class="top-nav">
+          <a id="methodology-link" href="policies.html">Methodology &amp; Exclusions</a>
+          <a href="#catalog-section">2026 SLA Schedules</a>
+          <a href="#dossier-section">Seal &amp; Verify Dossier</a>
+          <a href="#assistant" class="nav-cta">Ask VerdictSLA Assistant</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="panel hero-panel" aria-labelledby="verdict-heading">
+        <div class="hero-top">
+          <div>
+            <span id="verdict-badge" class="status-pill breached">Evaluating SLA…</span>
+            <h2 id="verdict-heading">Live Monthly Uptime &amp; Service Credit Verdict</h2>
+          </div>
+          <div class="version-chip">
+            Workspace State <strong id="workspace-version">v1</strong>
+          </div>
+        </div>
+
+        <div class="preset-bar" role="group" aria-label="Sample outage presets">
+          <span class="preset-label">Load 1-Click Scenario:</span>
+          <button type="button" id="preset-bedrock-overlap" class="btn-secondary">
+            AWS Bedrock Multi-AZ Overlap ($4,000/mo)
+          </button>
+          <button type="button" id="preset-openai-degraded" class="btn-secondary">
+            OpenAI 50% Error Degradation ($6,000/mo)
+          </button>
+          <button type="button" id="preset-cloudflare-tight" class="btn-secondary">
+            Cloudflare 99.99% Edge Breach ($2,500/mo)
+          </button>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-title">Effective Monthly Uptime</span>
+            <strong id="stat-uptime" class="stat-num">99.4064%</strong>
+            <span id="stat-guaranteed" class="stat-hint">SLA Target: 99.9%</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-title">Merged Net Downtime</span>
+            <strong id="stat-downtime" class="stat-num">500 min</strong>
+            <span id="stat-overlap-note" class="stat-hint">Overlap deduped</span>
+          </div>
+          <div class="stat-box highlight">
+            <span class="stat-title">Owed SLA Service Credit</span>
+            <strong id="stat-credit" class="stat-num">$1,000.00</strong>
+            <span id="stat-tier" class="stat-hint">25% credit tier</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-title">Contractual Filing Deadline</span>
+            <strong id="stat-deadline" class="stat-num">—</strong>
+            <span id="stat-window-days" class="stat-hint">60-day filing window</span>
+          </div>
+        </div>
+
+        <div class="timeline-wrap">
+          <div class="timeline-head">
+            <span>Sweep-Line Billing Cycle Outage Map (Merged Eligible Downtime Intervals)</span>
+            <span>Day 1 → End of Billing Cycle</span>
+          </div>
+          <div id="timeline-bars" class="timeline-track" aria-label="Merged outage intervals"></div>
+        </div>
+      </section>
+
+      <div class="two-col">
+        <section class="panel" aria-labelledby="plan-heading">
+          <h2 id="plan-heading">1. Provider Contract &amp; Monthly Spend</h2>
+          <form id="plan-form" novalidate>
+            <div class="field">
+              <label for="plan-provider">Cloud or AI Service Schedule</label>
+              <select id="plan-provider" name="providerId"></select>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="plan-spend">Monthly Affected Spend (USD)</label>
+                <input id="plan-spend" name="monthlySpendUsd" type="number" min="10" max="5000000" step="0.01" value="4000" />
+              </div>
+              <div class="field">
+                <label for="plan-days">Billing Cycle Days (28–31)</label>
+                <input id="plan-days" name="billingMonthDays" type="number" min="28" max="31" step="1" value="31" />
+              </div>
+            </div>
+            <p id="plan-error" class="form-error" role="alert"></p>
+            <button type="submit" class="btn-primary">Update Contract &amp; Recalculate</button>
+          </form>
+        </section>
+
+        <section class="panel" aria-labelledby="incident-heading">
+          <div class="section-head">
+            <h2 id="incident-heading">2. Add Outage or Degradation Window</h2>
+            <button type="button" id="clear-incidents-btn" class="btn-ghost">Clear Windows</button>
+          </div>
+          <form id="incident-form" novalidate>
+            <div class="field">
+              <label for="inc-label">Incident Summary / Region / Endpoint</label>
+              <input id="inc-label" type="text" maxlength="120" placeholder="e.g. us-east-1 HTTP 503 burst on /v1/chat/completions" />
+            </div>
+            <div class="field-row-3">
+              <div class="field">
+                <label for="inc-start">Start Minute in Month</label>
+                <input id="inc-start" type="number" min="0" max="44639" value="6000" />
+              </div>
+              <div class="field">
+                <label for="inc-duration">Duration (Minutes)</label>
+                <input id="inc-duration" type="number" min="1" max="44640" value="95" />
+              </div>
+              <div class="field">
+                <label for="inc-rate">Error Rate (%)</label>
+                <input id="inc-rate" type="number" min="1" max="100" value="100" />
+              </div>
+            </div>
+            <label class="checkbox-line" for="inc-maint">
+              <input id="inc-maint" type="checkbox" />
+              Announced provider scheduled maintenance window (excluded by contract)
+            </label>
+            <p id="incident-error" class="form-error" role="alert"></p>
+            <button type="submit" class="btn-primary">Add Incident Window</button>
+          </form>
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="log-heading">
+        <h2 id="log-heading">Active Incident Log (Sweep-Line Input)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Summary</th>
+                <th>Billing-Cycle Window</th>
+                <th>Error Rate</th>
+                <th>SLA Treatment</th>
+              </tr>
+            </thead>
+            <tbody id="incident-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <div id="dossier-section" class="two-col">
+        <section class="panel" aria-labelledby="seal-heading">
+          <h2 id="seal-heading">3. Seal SHA-256 SLA Claim Dossier</h2>
+          <p class="helper-text">
+            Generates an immutable SHA-256 claim dossier receipt in browser memory for your finance or vendor-support
+            filing. Refreshing the tab resets session records.
+          </p>
+          <form id="seal-form" novalidate>
+            <div class="field">
+              <label for="seal-provider">Service Schedule</label>
+              <select id="seal-provider"></select>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="seal-spend">Monthly Spend (USD)</label>
+                <input id="seal-spend" type="number" min="10" max="5000000" step="0.01" value="4000" />
+              </div>
+              <div class="field">
+                <label for="seal-downtime">Net Downtime (Minutes)</label>
+                <input id="seal-downtime" type="number" min="1" max="44640" step="1" value="500" />
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="seal-org">Organization / Team Label</label>
+                <input id="seal-org" type="text" maxlength="80" placeholder="e.g. Acme Reliability Team" />
+              </div>
+              <div class="field">
+                <label for="seal-email">Contact Email for Receipt Lookup</label>
+                <input id="seal-email" type="email" maxlength="120" placeholder="sre@company.example" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="seal-notes">Evidence Notes / Request IDs (Optional)</label>
+              <input id="seal-notes" type="text" maxlength="240" placeholder="e.g. x-request-id batch 99a1..99f4" />
+            </div>
+            <p id="seal-error" class="form-error" role="alert"></p>
+            <button type="submit" class="btn-primary">Seal Claim Dossier</button>
+          </form>
+          <div id="sealed-output" class="receipt-box" role="status"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="lookup-heading">
+          <h2 id="lookup-heading">4. Look Up or Withdraw Sealed Dossier</h2>
+          <p id="demo-lookup-hint" class="helper-text">
+            To test dossier lookup and withdrawal immediately, try sample dossier code <code>VSL-8419</code> with
+            contact email <code>ops@northstar-labs.example</code>.
+          </p>
+          <form id="lookup-form" novalidate>
+            <div class="field-row">
+              <div class="field">
+                <label for="lookup-code">Dossier Code</label>
+                <input id="lookup-code" type="text" maxlength="24" placeholder="VSL-8419" />
+              </div>
+              <div class="field">
+                <label for="lookup-email">Contact Email</label>
+                <input id="lookup-email" type="email" maxlength="120" placeholder="ops@northstar-labs.example" />
+              </div>
+            </div>
+            <p id="lookup-error" class="form-error" role="alert"></p>
+            <div class="btn-row">
+              <button type="submit" class="btn-secondary">Look Up Dossier</button>
+              <button type="button" id="withdraw-btn" class="btn-danger" disabled>Withdraw Dossier</button>
+            </div>
+          </form>
+          <div id="lookup-output" class="receipt-box" role="status"></div>
+        </section>
+      </div>
+
+      <section id="catalog-section" class="panel" aria-labelledby="catalog-heading">
+        <h2 id="catalog-heading">Published 2026 Cloud &amp; AI SLA Schedules</h2>
+        <div id="catalog-grid" class="catalog-grid"></div>
+      </section>
+
+      <section class="panel info-grid" aria-labelledby="federation-heading">
+        <div>
+          <h2 id="federation-heading">Connected Open Agentic Web Peers &amp; Boundaries</h2>
+          <p id="scope-note">
+            VerdictSLA calculates contractual SLA credits and seals browser-local SHA-256 claim dossiers. It cannot
+            submit support tickets into AWS, OpenAI, or Cloudflare billing consoles, issue cash refunds, provide legal
+            representation, or pull private cloud logs automatically.
+          </p>
+          <p id="privacy-boundary-note">
+            Connected Open Agentic Web peers (contacted only after your explicit approval on a Consent Card, with zero
+            organization names, emails, or monthly spend shared):
+            <a id="partner-upstream-link" href="https://brandosabatini.github.io/upstream-agent/" target="_blank" rel="noreferrer">Upstream Live Provider Status</a>
+            for real-time AI/host outage checks, and
+            <a id="partner-pricing-link" href="https://pricing-beacon-hub.github.io/" target="_blank" rel="noreferrer">Pricing Beacon</a>
+            for replacement AI model and cloud failover cost quotes.
+          </p>
+        </div>
+      </section>
+
+      <section id="assistant" class="assistant panel" aria-labelledby="assistant-heading">
+        <h2 id="assistant-heading">Ask VerdictSLA</h2>
+        <p>
+          Audit SLA breaches across 8 Cloud &amp; AI providers, log or merge overlapping outage windows, seal or
+          withdraw SHA-256 claim dossiers, or ask Upstream and Pricing Beacon across origins after a consent card.
+        </p>
+        <p class="assistant-note">
+          Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm
+          anything that cannot be undone before it happens.
+        </p>
+        <p id="assistant-status" role="status">
+          Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.
+        </p>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div class="assistant-panels">
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+          </div>
+          <div data-ns-slot="settings"></div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

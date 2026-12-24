@@ -1,0 +1,92 @@
+{
+  "brand": "VerdictSLA Assistant",
+  "networks": [
+    {
+      "name": "verdict_sla",
+      "front_man": "verdict_sla_assistant",
+      "hocon": "./verdict_sla.network.json",
+      "description": "Audit Cloud and AI outage SLA credits across 8 providers, merge overlapping incident windows, seal or withdraw SHA-256 claim dossiers, and query live status or failover pricing.",
+      "tags": [
+        "agentified-website",
+        "finops",
+        "sre",
+        "sla",
+        "privacy"
+      ],
+      "sample_queries": [
+        "What is the current workspace SLA verdict, and how many overlapping or scheduled-maintenance minutes were excluded?",
+        "If OpenAI Enterprise API had 480 net downtime minutes on a $5,000 monthly spend over a 30-day cycle, what credit tier and USD credit apply, and by what date must we file?",
+        "Switch the workspace to Cloudflare Workers Enterprise at $2,500 monthly spend for a 30-day billing cycle and add a 25-minute HTTP 503 edge outage starting at minute 9000.",
+        "Seal an SLA claim dossier for AWS Amazon Bedrock at $4,000 monthly spend and 500 net downtime minutes for Acme Reliability Team using email sre@acme.example.",
+        "How much credit is recorded on sealed dossier VSL-8419 under email ops@northstar-labs.example?",
+        "Can you log into our AWS console to submit the support ticket automatically, or check live AI provider status via Upstream?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "https://brandosabatini.github.io",
+    "https://pricing-beacon-hub.github.io"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only the partner sites in allowed_peers, after the visitor agrees."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "verdict_sla",
+    "front_man": "verdict_sla_assistant",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1d4ed8"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "verdict_sla",
+        "front_man": "verdict_sla_assistant",
+        "aliases": [
+          "verdict_sla",
+          "verdict_sla_assistant"
+        ],
+        "url": "verdict_sla"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_sla_state",
+      "get_methodology_rules",
+      "evaluate_outage_quote",
+      "select_provider_plan",
+      "add_incident_window",
+      "clear_incident_windows",
+      "look_up_dossier",
+      "seal_claim_dossier",
+      "withdraw_claim_dossier"
+    ]
+  }
+}

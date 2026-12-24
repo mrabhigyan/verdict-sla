@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VerdictSLA — Calculation Methodology, Exclusions &amp; Privacy Boundaries</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <div class="brand-row">
+          <img src="favicon.svg" alt="" width="34" height="34" />
+          <div>
+            <h1>VerdictSLA Methodology &amp; Privacy Rules</h1>
+            <p class="subtitle">Deterministic sweep-line uptime math, exclusion rules, and Open Agentic Web boundaries</p>
+          </div>
+        </div>
+        <nav class="top-nav">
+          <a href="index.html">← Back to SLA Workbench</a>
+          <a href="index.html#assistant">Ask VerdictSLA Assistant</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <section id="sweep-line-math" class="panel">
+        <h2>1. Sweep-Line Interval Union &amp; Error-Rate Weighting</h2>
+        <p>
+          Cloud and AI providers never reimburse overlapping incident tickets twice. VerdictSLA uses a deterministic
+          integer-minute sweep-line union across every eligible incident window in the billing cycle.
+        </p>
+        <ul>
+          <li>Billing cycles are evaluated in exact UTC minutes: 28 days (40,320m), 29 days (41,760m), 30 days (43,200m), or 31 days (44,640m).</li>
+          <li>When two incidents overlap on the same UTC minutes, each overlapping slice takes the maximum concurrent error rate (never exceeding 100%).</li>
+          <li>For error-rate-weighted APIs (AWS Bedrock, OpenAI, Anthropic, Cloudflare, GCP Vertex, Azure OpenAI), a 60-minute degradation at 50% HTTP 5xx error rate contributes 30 net downtime minutes.</li>
+          <li>Uptime basis points use floor rounding so a 99.8999% month is never rounded up into a 99.90% compliance band.</li>
+        </ul>
+      </section>
+
+      <section id="contract-exclusions" class="panel">
+        <h2>2. Scheduled Maintenance &amp; Filing Window Deadlines</h2>
+        <p>
+          Announced provider maintenance windows marked as scheduled maintenance are excluded automatically when the
+          vendor's published SLA excludes scheduled maintenance.
+        </p>
+        <ul>
+          <li>Cloudflare Enterprise claims must be submitted within 15 days; OpenAI, Anthropic, Vercel, and GitHub within 30 days; AWS Bedrock, GCP Vertex AI, and Azure OpenAI within 60 days.</li>
+          <li>Service credits apply strictly against future invoices for the affected service and cannot be redeemed as cash refunds.</li>
+          <li>VerdictSLA computes audit-ready claim dossiers and SHA-256 evidence digests locally; it does not log into vendor billing portals or submit tickets directly to cloud providers.</li>
+        </ul>
+      </section>
+
+      <section id="privacy-and-peers" class="panel">
+        <h2>3. Private Context (sly_data) &amp; Cross-Origin Peer Boundaries</h2>
+        <p>
+          When you use the embedded VerdictSLA assistant, your chat messages and the workspace state read by tools are
+          sent only to the LLM router you select in AI model settings.
+        </p>
+        <ul>
+          <li>Sealing a dossier generates a private session token stored in browser-local <code>sly_data</code> (<code>claim_access_token</code>) which is never forwarded to external partner websites (<code>allow.to_downstream: false</code>).</li>
+          <li>Before contacting <a href="https://brandosabatini.github.io/upstream-agent/">Upstream</a> (live provider status) or <a href="https://pricing-beacon-hub.github.io/">Pricing Beacon</a> (failover compute rate cards), the browser shows a Visitor Consent Card naming the destination host and exact request.</li>
+          <li>Requests to partner sites never include your organization name, contact email, dossier code, or monthly spend.</li>
+        </ul>
+      </section>
+    </main>
+  </body>
+</html>

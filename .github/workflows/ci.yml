@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Automated Runtime & SLA Math Suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run agentified site integration & deterministic SLA tests
+        run: node --test "tests/*.test.mjs"
+      - name: Verify published Open Agentic Web JSON artifacts
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const files = [
+              "agent-manifest.json",
+              "verdict_sla.network.json",
+              "links.json",
+              "agent-mcp.json",
+              "bridge/agent-manifest.json",
+              ".well-known/nsdeploy.json",
+              ".well-known/nsdeploy-agent.json",
+              ".well-known/agent-card.json"
+            ];
+            for (const f of files) {
+              if (!fs.existsSync(f)) throw new Error("Missing required artifact: " + f);
+              JSON.parse(fs.readFileSync(f, "utf8"));
+            }
+            console.log("Verified all 8 Open Agentic Web JSON artifacts.");
+          '

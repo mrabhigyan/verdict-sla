@@ -1,0 +1,25 @@
+{
+  "name": "VerdictSLA",
+  "description": "Deterministic Cloud & AI Outage SLA Credit Auditor, Sweep-Line Overlap Merger & SHA-256 Claim Dossier Desk on the Open Agentic Web (MVP Profile 0.3).",
+  "url": "https://mrabhigyan.github.io/verdict-sla/",
+  "version": "1.0.0",
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false,
+    "stateTransitionHistory": true
+  },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain", "application/json"],
+  "skills": [
+    {
+      "id": "evaluate_outage_quote",
+      "name": "Cloud & AI SLA Breach & Service Credit Calculator",
+      "description": "Calculates effective monthly uptime, SLA tier breach, owed USD service credit, and contractual filing deadline across 8 Cloud and AI providers."
+    },
+    {
+      "id": "get_sla_state",
+      "name": "Published 2026 SLA Schedules Catalog",
+      "description": "Returns published SLA uptime targets, credit tiers, filing windows, and required evidence checklists."
+    }
+  ]
+}
